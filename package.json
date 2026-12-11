@@ -1,6 +1,6 @@
 {
   "name": "mailtd",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Official Node.js SDK for Mail.td — temp mail & temporary email with REST API, webhooks, and custom domains.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -28,7 +28,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mailtd/mailtd-node"
+    "url": "git+https://github.com/mailtd/mailtd-node.git"
   },
   "homepage": "https://docs.mail.td",
   "engines": {
