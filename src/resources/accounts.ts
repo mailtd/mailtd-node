@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { BaseClient } from "../client.js";
 import { buildResetPasswordBody, deriveAuthKey } from "../crypto.js";
 import type {
@@ -6,42 +7,94 @@ import type {
   Domain,
 } from "../types.js";
 
+const PW_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+function generateRandomPassword(length = 12): string {
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += PW_ALPHABET[randomInt(PW_ALPHABET.length)];
+  }
+  return out;
+}
+
 export class Accounts {
   constructor(private client: BaseClient) {}
 
-  /** List available system domains for creating mailboxes. */
+  /** Fetch an assigned system/Pro domain for creating mailboxes. */
   async listDomains(): Promise<Domain[]> {
-    const res = await this.client.request<{ domains: Domain[] }>(
+    const res = await this.client.request<{ domains?: Domain[] | null }>(
       "GET",
       "/api/domains"
     );
-    return res.domains;
+    return res.domains ?? [];
+  }
+
+  private async resolveCreateAddress(target: string): Promise<string> {
+    const addr = target.trim();
+    if (!addr) {
+      throw new Error("mailtd: username or email address is required");
+    }
+    if (/\s/.test(addr)) {
+      throw new Error(`mailtd: invalid username or address "${target}": whitespace not allowed`);
+    }
+    if (addr.includes("@")) {
+      const parts = addr.split("@");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        throw new Error(`mailtd: invalid email address "${target}"`);
+      }
+      return addr;
+    }
+    const domains = await this.listDomains();
+    if (domains.length === 0) {
+      throw new Error("mailtd: no domains available");
+    }
+    const chosen = domains.find((d) => d.default)?.domain ?? domains[0].domain;
+    return `${addr}@${chosen}`;
   }
 
   /**
    * Create a new mailbox.
    *
+   * `address` may be either a bare username (e.g. `"alice"`, in which case a
+   * system/Pro domain is automatically assigned via `/api/domains`) or a full
+   * email address (e.g. `"alice@custom.com"` for a Pro custom domain).
+   *
    * If `options.authKey` is set it is sent as-is. Otherwise, if
    * `options.password` is set the SDK derives the auth_key locally via
    * Argon2id (see {@link deriveAuthKey}) and the password never leaves the
-   * client process.
+   * client process. If neither `password` nor `authKey` is supplied, a random
+   * password is generated locally and returned on `result.password`.
    */
   async create(
     address: string,
     options?: { password?: string; authKey?: string }
   ): Promise<CreateAccountResult> {
-    const body: Record<string, unknown> = { address };
+    if (options?.authKey == null && options?.password === "") {
+      throw new Error("mailtd: password cannot be empty (omit password to auto-generate one)");
+    }
+
+    const resolved = await this.resolveCreateAddress(address);
+    let generatedPassword: string | undefined;
+
+    const body: Record<string, unknown> = { address: resolved };
     if (options?.authKey != null) {
       body.auth_key = options.authKey;
     } else if (options?.password != null) {
-      body.auth_key = await deriveAuthKey(address, options.password);
+      body.auth_key = await deriveAuthKey(resolved, options.password);
+    } else {
+      generatedPassword = generateRandomPassword();
+      body.auth_key = await deriveAuthKey(resolved, generatedPassword);
     }
 
-    return this.client.request<CreateAccountResult>(
+    const result = await this.client.request<CreateAccountResult>(
       "POST",
       "/api/accounts",
       { body }
     );
+    if (generatedPassword !== undefined) {
+      return { ...result, password: generatedPassword };
+    }
+    return result;
   }
 
   /**

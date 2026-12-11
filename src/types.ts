@@ -27,6 +27,22 @@ export interface CreateAccountResult {
   id: string;
   address: string;
   token: string;
+  password?: string;
+}
+
+export interface MailAuthResults {
+  spf: string;
+  dkim: string;
+  dmarc: string;
+  dkim_domain?: string;
+  dkim_selector?: string;
+  from_domain?: string;
+  mailfrom_domain?: string;
+}
+
+export interface MailAuthSettings {
+  verify_enabled: boolean;
+  reject_spoofed: boolean;
 }
 
 export interface EmailSummary {
@@ -38,6 +54,7 @@ export interface EmailSummary {
   size: number;
   is_read: boolean;
   created_at: string;
+  auth_results?: MailAuthResults | null;
 }
 
 export interface Attachment {
@@ -58,6 +75,7 @@ export interface EmailDetail {
   text_body: string | null;
   html_body: string | null;
   attachments: Attachment[];
+  auth_results?: MailAuthResults | null;
 }
 
 export interface ProUser {
@@ -66,12 +84,16 @@ export interface ProUser {
   plan: string;
   role: string;
   status: "pending" | "active" | "suspended";
-  max_accounts: number;
+  max_accounts?: number;
   max_domains: number;
-  account_count: number;
+  account_count?: number;
+  ops_used?: number;
+  ops_limit?: number;
   domain_count: number;
   created_at: string;
   downgraded: boolean;
+  mail_auth_verify?: boolean;
+  mail_auth_reject_spoofed?: boolean;
 }
 
 export interface ProDomain {

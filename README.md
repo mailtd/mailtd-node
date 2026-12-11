@@ -26,8 +26,8 @@ import { MailTD } from 'mailtd';
 
 const client = new MailTD('td_...');
 
-// Create a temporary email address
-const account = await client.accounts.create('test@mail.td', {
+// Create a temporary email address (omitting @domain auto-assigns a system/Pro domain)
+const account = await client.accounts.create('alice', {
   password: 'mypassword',
 });
 
@@ -47,7 +47,7 @@ console.log(message.subject, message.text_body);
 
 ## Authentication
 
-All API calls require a Pro API Token (`td_...`). Pass it when creating the client:
+API calls use a Free or Pro API Token (`td_...`), created at [mail.td/pro/tokens](https://mail.td/pro/tokens). Pass it when creating the client:
 
 ```typescript
 // With a token string
@@ -65,13 +65,13 @@ const client = new MailTD({
 ### Accounts
 
 ```typescript
-// List available domains
+// Fetch an assigned system/Pro domain
 const domains = await client.accounts.listDomains();
 
-// Create a mailbox
-const account = await client.accounts.create('user@mail.td', {
-  password: 'pass123',
-});
+// Create a mailbox (auto-assigns domain; password optional)
+const account = await client.accounts.create('alice', { password: 'pass123' });
+const autoPw = await client.accounts.create('alice'); // auto-generates password
+const custom = await client.accounts.create('alice@custom.com', { password: 'pass123' });
 
 // Get mailbox info
 const info = await client.accounts.get(accountId);
@@ -152,6 +152,8 @@ const portalUrl = await client.billing.getPortalUrl();
 
 ```typescript
 const me = await client.user.getMe();
+const mailAuth = await client.user.getMailAuth();
+await client.user.updateMailAuth({ verify_enabled: true, reject_spoofed: false });
 const accounts = await client.user.listAccounts();
 await client.user.deleteAccount(accountId);
 await client.user.resetAccountPassword(accountId, { password: 'newpass' });
@@ -164,7 +166,7 @@ const { messages } = await client.user.listAccountMessages(accountId);
 import { MailTD, APIError } from 'mailtd';
 
 try {
-  await client.accounts.create('taken@mail.td', { password: '...' });
+  await client.accounts.create('taken', { password: '...' });
 } catch (err) {
   if (err instanceof APIError) {
     console.log(err.status); // 409
@@ -179,7 +181,7 @@ try {
 - [API Documentation](https://docs.mail.td) — Full API reference
 - [Python SDK](https://pypi.org/project/mailtd/) — `pip install mailtd`
 - [Go SDK](https://github.com/mailtd/mailtd-go) — `go get github.com/mailtd/mailtd-go`
-- [CLI](https://github.com/mailtd/mailcx-cli) — Command-line tool
+- [CLI](https://github.com/mailtd/mailtd-cli) — Command-line tool (`brew install mailtd/tap/mailtd`)
 
 ## License
 

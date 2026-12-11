@@ -1,13 +1,28 @@
 import { BaseClient } from "../client.js";
 import { buildResetPasswordBody } from "../crypto.js";
-import type { ProUser, Account, EmailSummary } from "../types.js";
+import type { ProUser, Account, EmailSummary, MailAuthSettings } from "../types.js";
 
 export class User {
   constructor(private client: BaseClient) {}
 
-  /** Get the authenticated Pro user's profile. */
+  /** Get the authenticated user's profile. */
   async getMe(): Promise<ProUser> {
     return this.client.request("GET", "/api/user/me");
+  }
+
+  /** Get Pro email authentication (SPF/DKIM/DMARC) verification & anti-spoofing settings. */
+  async getMailAuth(): Promise<MailAuthSettings> {
+    return this.client.request("GET", "/api/user/mail-auth");
+  }
+
+  /** Update Pro email authentication (SPF/DKIM/DMARC) settings. */
+  async updateMailAuth(settings: MailAuthSettings): Promise<MailAuthSettings> {
+    return this.client.request("PUT", "/api/user/mail-auth", {
+      body: {
+        verify_enabled: Boolean(settings.verify_enabled),
+        reject_spoofed: Boolean(settings.reject_spoofed),
+      },
+    });
   }
 
   /** List a page of mailboxes under the Pro account with cursor-based pagination. */
@@ -16,7 +31,12 @@ export class User {
   }): Promise<{ accounts: Account[]; next_cursor: string }> {
     const query: Record<string, string> = {};
     if (options?.cursor) query.cursor = options.cursor;
-    return this.client.request("GET", "/api/user/accounts", { query });
+    const res = await this.client.request<{ accounts?: Account[] | null; next_cursor?: string }>(
+      "GET",
+      "/api/user/accounts",
+      { query }
+    );
+    return { accounts: res.accounts ?? [], next_cursor: res.next_cursor ?? "" };
   }
 
   /**
@@ -57,6 +77,11 @@ export class User {
   ): Promise<{ messages: EmailSummary[]; page: number }> {
     const query: Record<string, string> = {};
     if (options?.page) query.page = String(options.page);
-    return this.client.request("GET", `/api/user/accounts/${accountId}/messages`, { query });
+    const res = await this.client.request<{ messages?: EmailSummary[] | null; page: number }>(
+      "GET",
+      `/api/user/accounts/${accountId}/messages`,
+      { query }
+    );
+    return { messages: res.messages ?? [], page: res.page };
   }
 }

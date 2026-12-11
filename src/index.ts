@@ -29,8 +29,8 @@ export class MailTD extends BaseClient {
    *
    * @example
    * ```typescript
-   * const client = new MailTD({ token: 'tm_pro_...' });
-   * const messages = await client.messages.list(accountId);
+   * const client = new MailTD({ token: 'td_...' });
+   * const { messages } = await client.messages.list(accountId);
    * ```
    */
   constructor(options?: ClientOptions | string) {

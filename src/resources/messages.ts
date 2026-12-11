@@ -12,13 +12,22 @@ export class Messages {
   ): Promise<{ messages: EmailSummary[]; page: number }> {
     const query: Record<string, string> = {};
     if (options?.page) query.page = String(options.page);
-    return this.client.request("GET", `/api/accounts/${accountId}/messages`, { query });
+    const res = await this.client.request<{ messages?: EmailSummary[] | null; page: number }>(
+      "GET",
+      `/api/accounts/${accountId}/messages`,
+      { query }
+    );
+    return { messages: res.messages ?? [], page: res.page };
   }
 
   /** Get a single message with full body and attachment metadata.
    * @param accountId - Account ID (UUID) or email address. */
   async get(accountId: string, messageId: string): Promise<EmailDetail> {
-    return this.client.request("GET", `/api/accounts/${accountId}/messages/${messageId}`);
+    const res = await this.client.request<EmailDetail>(
+      "GET",
+      `/api/accounts/${accountId}/messages/${messageId}`
+    );
+    return { ...res, attachments: res.attachments ?? [] };
   }
 
   /** Delete a single message.
