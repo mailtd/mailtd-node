@@ -150,6 +150,18 @@ export interface InternalRequestInit {
   options?: RequestOptions;
 }
 
+// Fetch resolves at headers. Keep JSON and error bodies cancellable as well.
+function cancellableResponse(response: Response, signal?: AbortSignal): Response {
+  if (!signal || !response.body) return response;
+  return new Response(response.body.pipeThrough(new TransformStream(), { signal }), response);
+}
+
+export async function readJson<T>(response: Response, signal?: AbortSignal): Promise<T> {
+  const text = await cancellableResponse(response, signal).text();
+  signal?.throwIfAborted();
+  return text.length === 0 ? undefined as T : JSON.parse(text) as T;
+}
+
 export class HttpTransport {
   readonly baseUrl: string;
   readonly token: string | undefined;
@@ -163,10 +175,10 @@ export class HttpTransport {
 
   constructor(options: MailTDOptions = {}) {
     this.baseUrl = normalizeApiV2BaseUrl(options.baseUrl, options.exactBaseUrl);
-    this.token =
-      options.token !== undefined && options.token.length > 0
-        ? options.token
-        : undefined;
+    if (options.token !== undefined && typeof options.token !== "string") {
+      throw new TypeError("MailTD token must be a string");
+    }
+    this.token = options.token;
     this.maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_MAX_RETRIES);
     this.timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     this.maxRetryDelayMs = Math.max(
@@ -212,7 +224,7 @@ export class HttpTransport {
 
     headers.set("Accept", init.accept ?? "application/json");
 
-    if (this.token !== undefined) {
+    if (this.token) {
       headers.set("Authorization", `Bearer ${this.token}`);
     }
 
@@ -245,7 +257,8 @@ export class HttpTransport {
     const effectiveTimeoutMs = init.options?.timeoutMs ?? this.timeoutMs;
     // Reading a message with ?delete also schedules a write. A gateway
     // error cannot tell us whether the server already applied the change.
-    const retryableRead = (init.method === "GET" || init.method === "HEAD")
+    const retryableRead = init.options?.retry !== false
+      && (init.method === "GET" || init.method === "HEAD")
       && init.query?.delete == null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -284,7 +297,10 @@ export class HttpTransport {
         continue;
       }
 
-      throw await parseApiError(response);
+      const signal = init.options?.signal;
+      const error = await parseApiError(cancellableResponse(response, signal));
+      signal?.throwIfAborted();
+      throw error;
     }
 
     throw new Error("Unreachable retry loop exit");
@@ -292,14 +308,7 @@ export class HttpTransport {
 
   async requestJson<T>(init: InternalRequestInit): Promise<T> {
     const response = await this.requestResponse(init);
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    const text = await response.text();
-    if (text.length === 0) {
-      return undefined as T;
-    }
-    return JSON.parse(text) as T;
+    return readJson<T>(response, init.options?.signal);
   }
 
   async requestText(init: InternalRequestInit): Promise<string> {

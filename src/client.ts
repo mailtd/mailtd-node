@@ -1,10 +1,13 @@
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { CatchAllNamespace } from "./catchall.ts";
-import { HttpTransport } from "./http.ts";
+import { HttpTransport, readJson } from "./http.ts";
 import type {
   CreateTokenRequest,
   CreateTokenResponse,
   CreateWebhookRequest,
   MailTDOptions,
+  QuickMailbox,
   RequestOptions,
   TestWebhookResponse,
   TokenDto,
@@ -32,6 +35,27 @@ import type {
 
 function enc(segment: string): string {
   return encodeURIComponent(segment);
+}
+
+function quickPassword(): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  for (;;) {
+    const password = Array.from({ length: 6 }, () => alphabet.charAt(randomInt(alphabet.length))).join("");
+    if (/[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password)) return password;
+  }
+}
+
+async function solveProof(address: string, t: number, d: number, signal?: AbortSignal) {
+  const prefix = address.trim().toLowerCase() + t;
+  for (let nonce = 0; ; nonce++) {
+    // Yield between small batches so timers, I/O and cancellation can run.
+    if (nonce % 512 === 0) {
+      await setImmediate();
+      signal?.throwIfAborted();
+    }
+    const hash = createHash("sha256").update(prefix + nonce).digest();
+    if (Math.clz32(hash.readUInt32BE(0)) >= d) return String(nonce);
+  }
 }
 
 /**
@@ -554,6 +578,61 @@ export class MailTD {
   }
 
   // ── Mailboxes Top-Level Convenience Methods ──────────────────────────────────
+
+  /** Create a random system mailbox, solving proof of work for guests only. */
+  async quick(
+    { signal, timeoutMs, tenantId }: Pick<RequestOptions, "signal" | "timeoutMs" | "tenantId"> = {},
+  ): Promise<QuickMailbox> {
+    const guest = this.http.token === undefined;
+    if (!guest && !this.http.token.trim()) {
+      throw new TypeError("MailTD token must be a nonempty string");
+    }
+    const options = { signal, timeoutMs, tenantId, retry: false };
+    const domains = await this.systemDomains.listMetadata(options);
+    const allowed = domains.filter(item => !guest || !item.pro_only);
+    const domain = (allowed.find(item => item.default) ?? allowed[0])?.domain.trim().toLowerCase();
+    if (!domain) throw new Error("No system domains available");
+
+    const address = `${randomBytes(10).toString("hex")}@${domain}`;
+    const password = quickPassword();
+    const challenges = new Set<string>();
+    let difficulty = 15;
+    let challenge: string | undefined;
+    for (;;) {
+      const body: Track1CreateAccountRequest = { address, password };
+      if (guest) {
+        const t = Math.floor(this.http.now() / 1000);
+        const n = await solveProof(address, t, difficulty, signal);
+        body.pow = { t, n, d: difficulty, token: challenge };
+      }
+      const response = await this.http.requestResponse({
+        method: "POST", path: "/accounts", body, options,
+      });
+      const result = await readJson<Record<string, unknown>>(response, signal);
+      const token = result?.token;
+      if (typeof token !== "string" || !token.trim() || challenges.has(token)) {
+        throw new TypeError("Invalid mailbox response token");
+      }
+      if (result?.status !== "retry") {
+        if (typeof result.id !== "string" || !result.id.trim() || result.address !== address) {
+          throw new TypeError("Invalid mailbox creation response");
+        }
+        return { id: result.id, address, token, password };
+      }
+
+      const next = result.required_difficulty;
+      if (!guest || response.status !== 200 || "id" in result || "address" in result ||
+          typeof next !== "number" || !Number.isInteger(next) || next <= difficulty || next > 23) {
+        throw new TypeError("Invalid mailbox proof challenge");
+      }
+      if (challenges.size >= 3) throw new Error("Mailbox proof challenge limit reached");
+      challenges.add(token);
+      challenge = token;
+      difficulty = next;
+      // A challenge consumes the server's one-second creation window.
+      await this.http.sleep(1000, signal);
+    }
+  }
 
   listSystemDomains(options?: RequestOptions): Promise<Track1SystemDomainsResponse> {
     return this.systemDomains.list(options);

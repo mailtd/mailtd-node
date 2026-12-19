@@ -33,6 +33,39 @@ This guide describes the source in this checkout. To try it before release, run 
 
 ## Quick Start
 
+### Create a random mailbox
+
+The generated password is six characters long and includes uppercase letters, lowercase letters and digits.
+
+`quick()` chooses the default system domain or the first available one and generates a random address and password. Guests solve proof of work automatically.
+
+```js
+import { MailTD } from "mailtd";
+
+const mailbox = await new MailTD().quick();
+console.log("Send email to", mailbox.address);
+
+const inbox = new MailTD(mailbox.token);
+const messages = await inbox.listMessages(mailbox.id);
+```
+
+To create a mailbox under your account, use a personal API token. The SDK sends that token without proof of work. If authentication fails, the call fails.
+
+```js
+import { MailTD } from "mailtd";
+
+const token = process.env.MAILTD_TOKEN;
+if (!token) throw new Error("Set MAILTD_TOKEN");
+const client = new MailTD(token);
+const mailbox = await client.quick();
+const inbox = new MailTD(mailbox.token);
+const first = await inbox.waitForEmail(mailbox.id);
+```
+
+Both calls return `{ id, address, token, password }` and leave the original client unchanged. Keep the mailbox token and password private. Never log the whole result. Pass `{ signal }` to `quick()` to cancel. Only a valid guest challenge triggers another creation attempt, up to three times. HTTP and network errors propagate immediately.
+
+For a local server, use `new MailTD({ baseUrl: "http://127.0.0.1:8080" })`. Set the same `baseUrl` on the inbox client alongside `token: mailbox.token`. The SDK appends `/api/v2`.
+
 ### Personal Mailboxes
 
 1. Sign in to [API Tokens](https://mail.td/pro/tokens) and select your personal workspace. Create a personal API token (`personal_full`) and copy its `td_` value.

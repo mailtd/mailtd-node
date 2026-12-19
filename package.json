@@ -1,6 +1,6 @@
 {
   "name": "mailtd",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Official Mail.td API v2 SDK for Node.js and TypeScript (zero runtime dependencies)",
   "type": "module",
   "main": "./dist/index.js",

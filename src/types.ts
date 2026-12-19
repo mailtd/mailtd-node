@@ -31,6 +31,8 @@ export interface MailTDOptions {
 }
 
 export interface RequestOptions {
+  /** Set to false to disable automatic retries for this read. */
+  retry?: boolean;
   tenantId?: number | string;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -661,6 +663,14 @@ export interface Track1CreateAccountResponse {
   token: string;
   suggested_next_difficulty?: number;
   [key: string]: unknown;
+}
+
+/** Keep the mailbox token and generated password private. */
+export interface QuickMailbox {
+  id: string;
+  address: string;
+  token: string;
+  password: string;
 }
 
 export interface Track1AccountDetail {

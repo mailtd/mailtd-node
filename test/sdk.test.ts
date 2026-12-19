@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
   APIError,
   DEFAULT_BASE_URL,
@@ -56,6 +57,168 @@ function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string,
     headers: { "content-type": "application/json", ...extraHeaders },
   });
 }
+
+describe("MailTD.quick", () => {
+  const domains = [{ domain: "first.test" }, { domain: "second.test" }];
+  const challenge = { status: "retry", required_difficulty: 16, token: "step" };
+
+  it("solves guest proofs and waits for the creation window before stepping up", async () => {
+    let now = 1_800_000_000_000;
+    const delays: number[] = [];
+    const { fetch, requests } = createMockFetch(async req => {
+      assert.equal(req.headers.has("Authorization"), false);
+      if (req.method === "GET") return jsonResponse({ domains: [
+        { domain: "pro.test", pro_only: true, default: true },
+        ...domains, { domain: "Default.test", default: true },
+      ] });
+      const { address, password, pow } = JSON.parse(req.bodyText);
+      assert.match(address, /^[a-z0-9]{20}@default\.test$/);
+      assert.match(password, /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{6}$/);
+      assert.equal(pow.t, now / 1000);
+      assert.equal(typeof pow.n, "string");
+      assert.match(pow.n, /^\d+$/);
+      assert.equal(pow.d, 15 + delays.length);
+      const input = new TextEncoder().encode(address + pow.t + pow.n);
+      const hash = new DataView(await crypto.subtle.digest("SHA-256", input));
+      assert.equal(hash.getUint32(0) >>> (32 - pow.d), 0);
+      if (!delays.length) {
+        assert.equal("token" in pow, false);
+        return jsonResponse({ ...challenge, expires_at: now / 1000 + 300 });
+      }
+      assert.equal(pow.token, "step");
+      return jsonResponse({ id: "box", address, token: "mailbox" }, 201);
+    });
+    const client = new MailTD({
+      baseUrl: "http://127.0.0.1:8765", fetch, now: () => now,
+      sleep: async ms => { delays.push(ms); now += ms; },
+    });
+    const box = await client.quick();
+    assert.deepEqual(delays, [1000]);
+    assert.deepEqual(requests.map(r => `${r.method} ${r.url}`), [
+      "GET http://127.0.0.1:8765/api/v2/system-domains",
+      "POST http://127.0.0.1:8765/api/v2/accounts",
+      "POST http://127.0.0.1:8765/api/v2/accounts",
+    ]);
+    assert.equal(box.id, "box");
+    assert.equal(box.token, "mailbox");
+    for (const req of requests.slice(1)) {
+      const body = JSON.parse(req.bodyText);
+      assert.deepEqual(body, { address: box.address, password: box.password, pow: body.pow });
+    }
+    await client.listSystemDomains();
+  });
+
+  it("uses the first available domain and keeps the caller's authorization unchanged", async () => {
+    const { fetch, requests } = createMockFetch(req => {
+      if (req.method === "GET") return jsonResponse({ domains });
+      return jsonResponse({ id: "box", address: JSON.parse(req.bodyText).address, token: "mailbox" });
+    });
+    const client = new MailTD({ token: "td_owner", fetch });
+    const box = await client.quick();
+    assert.match(box.address, /@first\.test$/);
+    assert.match(box.password, /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{6}$/);
+    assert.deepEqual(JSON.parse(requests[1]!.bodyText), { address: box.address, password: box.password });
+    await client.listSystemDomains();
+    await new MailTD({ token: box.token, fetch }).listMessages(box.id);
+    assert.deepEqual(requests.map(r => [r.path, r.headers.get("Authorization")]), [
+      ["/api/v2/system-domains", "Bearer td_owner"],
+      ["/api/v2/accounts", "Bearer td_owner"],
+      ["/api/v2/system-domains", "Bearer td_owner"],
+      ["/api/v2/accounts/box/messages", "Bearer mailbox"],
+    ]);
+  });
+
+  it("rejects blank credentials and never falls back to guest creation", async () => {
+    for (const token of ["", "   "]) {
+      const { fetch, requests } = createMockFetch(() => jsonResponse({ domains }));
+      await assert.rejects(new MailTD({ token, fetch }).quick(), TypeError);
+      assert.equal(requests.length, 0);
+    }
+    for (const status of [200, 400, 401, 429, 503]) {
+      const { fetch, requests } = createMockFetch(req => req.method === "GET"
+        ? jsonResponse({ domains }) : jsonResponse(challenge, status));
+      await assert.rejects(new MailTD({ token: "td_invalid", fetch }).quick(),
+        status === 200 ? TypeError : APIError);
+      assert.equal(requests.length, 2);
+      assert.equal(requests[1]!.headers.get("Authorization"), "Bearer td_invalid");
+      assert.equal("pow" in JSON.parse(requests[1]!.bodyText), false);
+    }
+  });
+
+  it("rejects malformed challenges and incomplete credentials without replaying creation", async () => {
+    for (const invalid of [
+      { required_difficulty: 15 }, { required_difficulty: 24 }, { required_difficulty: 16.5 },
+      { required_difficulty: "16" }, { token: " " }, { token: null }, { id: "box" }, { address: "" },
+      { status: undefined, id: "box" },
+    ]) {
+      const { fetch, requests } = createMockFetch(req => req.method === "GET"
+        ? jsonResponse({ domains }) : jsonResponse({ ...challenge, ...invalid }));
+      await assert.rejects(new MailTD({ fetch }).quick(), TypeError);
+      assert.equal(requests.length, 2);
+    }
+    for (const invalid of [{ id: " " }, { token: "" }, { address: "other@first.test" }]) {
+      const { fetch, requests } = createMockFetch(req => req.method === "GET"
+        ? jsonResponse({ domains })
+        : jsonResponse({ id: "box", address: JSON.parse(req.bodyText).address, token: "mailbox", ...invalid }));
+      await assert.rejects(new MailTD({ token: "td_owner", fetch }).quick(), TypeError);
+      assert.equal(requests.length, 2);
+    }
+  });
+
+  it("stops after three step-ups and uses each challenge token only once", async () => {
+    let posts = 0;
+    const { fetch } = createMockFetch(req => {
+      if (req.method === "GET") return jsonResponse({ domains });
+      assert.equal(JSON.parse(req.bodyText).pow.token, posts ? String(posts) : undefined);
+      posts++;
+      return jsonResponse({ ...challenge, required_difficulty: 15 + posts, token: String(posts) });
+    });
+    await assert.rejects(new MailTD({ fetch, sleep: async () => {} }).quick(), /limit reached/);
+    assert.equal(posts, 4);
+  });
+
+  it("does not retry domain lookups or network failures", async () => {
+    for (const status of [429, 503]) {
+      const { fetch, requests } = createMockFetch(() => jsonResponse({}, status));
+      await assert.rejects(new MailTD({ fetch }).quick(), APIError);
+      assert.equal(requests.length, 1);
+    }
+    const { fetch, requests } = createMockFetch(req => {
+      if (req.method === "GET") return jsonResponse({ domains });
+      throw new Error("Disconnected");
+    });
+    await assert.rejects(new MailTD({ fetch }).quick(), /Disconnected/);
+    assert.equal(requests.length, 2);
+  });
+
+  it("honors cancellation during proof calculation and the challenge delay", async () => {
+    for (const duringProof of [true, false]) {
+      const controller = new AbortController();
+      const { fetch, requests } = createMockFetch(req => {
+        const lookup = req.method === "GET";
+        if (lookup === duringProof) {
+          void setImmediate().then(() => controller.abort(new Error("Cancelled")));
+        }
+        return jsonResponse(lookup ? { domains } : challenge);
+      });
+      await assert.rejects(new MailTD({ fetch }).quick({ signal: controller.signal }), /Cancelled/);
+      assert.equal(requests.length, duringProof ? 1 : 2);
+    }
+  });
+
+  it("cancels a pending response body after headers arrive", async () => {
+    for (const status of [200, 429]) {
+      const controller = new AbortController();
+      let cancelled = false;
+      const { fetch } = createMockFetch(() => new Response(new ReadableStream({
+        start() { void setImmediate().then(() => controller.abort(new Error("Cancelled"))); },
+        cancel() { cancelled = true; },
+      }), { status }));
+      await assert.rejects(new MailTD({ fetch }).quick({ signal: controller.signal }), /Cancelled/);
+      assert.equal(cancelled, true);
+    }
+  });
+});
 
 describe("MailTD Node SDK v2", () => {
   it("defaults baseUrl to https://api.mail.td/api/v2 and accepts unified td_ tokens", async () => {
