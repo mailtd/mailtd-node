@@ -1,44 +1,42 @@
 {
   "name": "mailtd",
-  "version": "2.1.1",
-  "description": "Official Node.js SDK for Mail.td — temp mail & temporary email with REST API, webhooks, and custom domains.",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc",
-    "test": "node --test tests/*.test.js",
-    "prepublishOnly": "npm run build"
+  "version": "3.0.0",
+  "description": "Official Mail.td API v2 SDK for Node.js and TypeScript (zero runtime dependencies)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
   },
-  "keywords": [
-    "temp-mail",
-    "temporary-email",
-    "disposable-email",
-    "email-testing",
-    "email-api",
-    "test-email",
-    "email-verification",
-    "mailtd",
-    "mail-td",
-    "sdk"
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
-  "author": "Mail.td",
   "license": "MIT",
+  "homepage": "https://mail.td/api",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mailtd/mailtd-node.git"
   },
-  "homepage": "https://docs.mail.td",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.0.0"
   },
-  "dependencies": {
-    "hash-wasm": "^4.11.0"
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build",
+    "test": "node --test test/*.test.ts"
   },
+  "dependencies": {},
   "devDependencies": {
-    "@types/node": "^25.5.2",
-    "typescript": "^5.5.0"
+    "typescript": "^5.7.0"
   }
 }

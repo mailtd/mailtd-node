@@ -1,187 +1,192 @@
-# mailtd
+<p align="center">
+  <a href="https://mail.td">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://mail.td/logo-dark.svg">
+      <img src="https://mail.td/logo.svg" width="220" alt="Mail.td">
+    </picture>
+  </a>
+</p>
 
-[![npm version](https://img.shields.io/npm/v/mailtd.svg)](https://www.npmjs.com/package/mailtd)
-[![npm downloads](https://img.shields.io/npm/dm/mailtd.svg)](https://www.npmjs.com/package/mailtd)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-20%2B-43853D" alt="Node.js 20+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C9A2A" alt="MIT License"></a>
+</p>
 
-Official Node.js SDK for [Mail.td](https://mail.td) — temp mail & temporary email with REST API, webhooks, and custom domains. Instant inboxes, password protected, sign in from any device.
+# Mail.td Node.js SDK
 
-- **Temp Mail API** — Create and manage temporary email addresses programmatically
-- **Webhooks** — Get notified in real-time when emails arrive
-- **Custom Domains** — Use your own domain for branded temporary mailboxes
-- **Password Protected** — Sign in to the same mailbox from any device
+Official zero-dependency Node.js and TypeScript (`>=20.0.0`) SDK for **[Mail.td](https://mail.td)** — a receive-only email platform for **Personal Mailboxes** and **Email Testing (Private Inboxes)**.
 
-## Install
+### What you can do
+
+- **Personal Mailboxes** — create receive-only mailboxes on system or verified custom domains, list and read incoming messages (plain text, HTML, attachments), and manage account tokens.
+- **Email Testing / Private Inboxes** — receive mail on unlimited `*@domain` addresses in isolated private workspaces for QA, staging, and CI/E2E tests, wait for incoming emails with server-side `?wait=` long-polling, inject synthetic test emails over HTTP, and configure rules and webhooks.
+- **Zero runtime dependencies** — uses native `fetch`, `Headers`, `URL`, and `AbortController`, with full TypeScript types. Read-only requests retry HTTP 429 and 503 up to three times by default. Writes and reads with `?delete` are never retried automatically.
+
+## Installation
+
+These examples use `mailtd` 3.x and Node.js 20 or newer. In your application directory, install the package.
 
 ```bash
 npm install mailtd
 ```
 
-Requires Node.js 18+.
+This guide describes the source in this checkout. To try it before release, run `npm install` and `npm run build` in the SDK directory, then run `npm install /absolute/path/to/mailtd-node` in your application instead. Replace the path with the SDK directory containing `package.json`.
 
 ## Quick Start
 
-```typescript
-import { MailTD } from 'mailtd';
+### Personal Mailboxes
 
-const client = new MailTD('td_...');
+1. Sign in to [API Tokens](https://mail.td/pro/tokens) and select your personal workspace. Create a personal API token (`personal_full`) and copy its `td_` value.
+2. Set `MAILTD_TOKEN` to that token and `MAILTD_MAILBOX_PASSWORD` to a new, strong password for the mailbox. Keep both private. In Bash, paste each value at the hidden prompt.
 
-// Create a temporary email address (omitting @domain auto-assigns a system/Pro domain)
-const account = await client.accounts.create('alice', {
-  password: 'mypassword',
+```bash
+read -r -s -p "Mail.td API token: " MAILTD_TOKEN
+echo
+read -r -s -p "New mailbox password: " MAILTD_MAILBOX_PASSWORD
+echo
+export MAILTD_TOKEN MAILTD_MAILBOX_PASSWORD
+```
+
+3. Save the example as `first-mail.mjs` and run `node first-mail.mjs`. Each run creates a new mailbox.
+4. Send an email from your usual email app to the printed address within 60 seconds. The program prints the first message’s subject and plain text. Mail.td only receives mail. Use a test message without sensitive information.
+
+`listSystemDomains()` returns system domain names only. `listAvailableDomains()` also includes your verified custom domains when Pro is active. Each entry in `domains` has a `domain` field.
+
+```js
+import { MailTD } from "mailtd";
+
+const client = new MailTD(process.env.MAILTD_TOKEN);
+
+const { domains } = await client.listAvailableDomains();
+const firstDomain = domains[0];
+if (!firstDomain) throw new Error("No mailbox domains available");
+const password = process.env.MAILTD_MAILBOX_PASSWORD;
+if (!password) throw new Error("Set MAILTD_MAILBOX_PASSWORD");
+
+const account = await client.accounts.create({
+  address: `inbox-${Date.now()}@${firstDomain.domain}`,
+  password,
 });
 
-// List messages
-const { messages } = await client.messages.list(account.id);
-
-// Get a message
-const message = await client.messages.get(account.id, messages[0].id);
-console.log(message.subject, message.text_body);
-```
-
-## Use Cases
-
-- **Automated testing** — Create temp mail addresses in CI/CD to test signup flows, OTP verification, and transactional emails
-- **Email verification testing** — Validate that your app sends the right emails with the right content
-- **QA environments** — Give each test run its own mailbox, then tear it down
-
-## Authentication
-
-API calls use a Free or Pro API Token (`td_...`), created at [mail.td/pro/tokens](https://mail.td/pro/tokens). Pass it when creating the client:
-
-```typescript
-// With a token string
-const client = new MailTD('td_...');
-
-// With options
-const client = new MailTD({
-  token: 'td_...',
-  baseUrl: 'https://api.mail.td', // default
-});
-```
-
-## Resources
-
-### Accounts
-
-```typescript
-// Fetch an assigned system/Pro domain
-const domains = await client.accounts.listDomains();
-
-// Create a mailbox (auto-assigns domain; password optional)
-const account = await client.accounts.create('alice', { password: 'pass123' });
-const autoPw = await client.accounts.create('alice'); // auto-generates password
-const custom = await client.accounts.create('alice@custom.com', { password: 'pass123' });
-
-// Get mailbox info
-const info = await client.accounts.get(accountId);
-
-// Reset password
-await client.accounts.resetPassword(accountId, { password: 'newpass' });
-
-// Delete a mailbox
-await client.accounts.delete(accountId);
-```
-
-### Messages
-
-```typescript
-// List messages (30 per page)
-const { messages, page } = await client.messages.list(accountId);
-const page2 = await client.messages.list(accountId, { page: 2 });
-
-// Get full message
-const msg = await client.messages.get(accountId, messageId);
-
-// Download raw EML
-const eml = await client.messages.getSource(accountId, messageId);
-
-// Download attachment
-const file = await client.messages.getAttachment(accountId, messageId, 0);
-
-// Mark as read
-await client.messages.markAsRead(accountId, messageId);
-await client.messages.batchMarkAsRead(accountId, { all: true });
-
-// Delete
-await client.messages.delete(accountId, messageId);
-```
-
-### Domains (Pro)
-
-```typescript
-const domains = await client.domains.list();
-const result = await client.domains.create('example.com');
-console.log(result.dns_records); // DNS records to configure
-const status = await client.domains.verify(result.id);
-await client.domains.delete(result.id);
-```
-
-### Webhooks (Pro)
-
-```typescript
-const webhook = await client.webhooks.create({
-  url: 'https://example.com/webhook',
-  events: ['email.received'],
-});
-console.log(webhook.secret); // whsec_...
-
-const deliveries = await client.webhooks.listDeliveries(webhook.id);
-const { secret } = await client.webhooks.rotateSecret(webhook.id);
-await client.webhooks.delete(webhook.id);
-```
-
-### Tokens (Pro)
-
-```typescript
-const { token } = await client.tokens.create('CI Token');
-const tokens = await client.tokens.list();
-await client.tokens.revoke(tokenId);
-```
-
-### Billing (Pro)
-
-```typescript
-const status = await client.billing.getStatus();
-await client.billing.cancel();
-await client.billing.resume();
-const portalUrl = await client.billing.getPortalUrl();
-```
-
-### User (Pro)
-
-```typescript
-const me = await client.user.getMe();
-const mailAuth = await client.user.getMailAuth();
-await client.user.updateMailAuth({ verify_enabled: true, reject_spoofed: false });
-const accounts = await client.user.listAccounts();
-await client.user.deleteAccount(accountId);
-await client.user.resetAccountPassword(accountId, { password: 'newpass' });
-const { messages } = await client.user.listAccountMessages(accountId);
-```
-
-## Error Handling
-
-```typescript
-import { MailTD, APIError } from 'mailtd';
-
-try {
-  await client.accounts.create('taken', { password: '...' });
-} catch (err) {
-  if (err instanceof APIError) {
-    console.log(err.status); // 409
-    console.log(err.code);   // "address_taken"
-  }
+console.log("Send email to", account.address);
+console.log("Mailbox ID", account.id);
+const first = await client.waitForEmail(account.id, { timeoutMs: 60_000 });
+if (first) {
+  const message = await client.accounts.getMessage(account.id, first.id);
+  console.log(message.subject, message.text_body);
+} else {
+  console.log("No message arrived within 60 seconds");
 }
 ```
 
-## Links
+If the wait expires, the mailbox still exists. Keep its ID and call `await client.accounts.listMessages(account.id, { page: 1 })` with that ID to check again. Rerunning the entire example creates another address.
 
-- [Website](https://mail.td) — Temp mail & temporary email with REST API
-- [API Documentation](https://docs.mail.td) — Full API reference
-- [Python SDK](https://pypi.org/project/mailtd/) — `pip install mailtd`
-- [Go SDK](https://github.com/mailtd/mailtd-go) — `go get github.com/mailtd/mailtd-go`
-- [CLI](https://github.com/mailtd/mailtd-cli) — Command-line tool (`brew install mailtd/tap/mailtd`)
+### Email Testing / Private Inboxes
+
+Signup creates your hosted domain automatically. Call `client.catchall.listDomains()` with a personal token and select the domain marked `is_hosted_subdomain`. A scoped token lists domains in its bound workspace. Send a message to `alice@` followed by your actual domain. You can use this address immediately without creating a mailbox.
+
+```js
+import { MailTD } from "mailtd";
+
+const client = new MailTD(process.env.MAILTD_TOKEN);
+
+// "private" queries all active private domains (or pass an exact domain).
+// "alice" is any recipient prefix before @ (e.g. alice@t-abc12345.qmq.me; use "*" for all inboxes).
+const page = await client.catchall.waitForEmail("private", "alice", {
+  wait: "30s",
+});
+const latest = page.msgs[0];
+
+if (latest) {
+  const message = await client.catchall.getMessage(latest.domain, latest.id);
+  console.log(message.subject, message.text_plain);
+} else {
+  console.log("No message arrived within 30 seconds");
+}
+```
+
+Any `*@<your-domain>` address works without pre-creating mailboxes. To fetch existing messages immediately without waiting, call `client.catchall.listMessages("private", "alice")`.
+
+## Configuration
+
+```ts
+import { MailTD } from "mailtd";
+
+const client = new MailTD({
+  token: process.env.MAILTD_TOKEN,
+  baseUrl: process.env.MAILTD_BASE_URL ?? "https://api.mail.td/api/v2",
+  timeoutMs: 30_000,
+  maxRetries: 3,
+});
+```
+
+## Help and troubleshooting
+
+The package includes TypeScript declarations. In your editor, type `client.accounts.` or `client.catchall.` to browse available methods.
+
+- **Missing method** — Check which SDK version your project uses. The installation section explains how to run this checkout.
+- **401 or 403** — Verify the token and workspace. A scoped testing token cannot create a personal mailbox.
+- **No private mail** — Confirm that the recipient uses your active domain and the same local part as the example (`alice`). Check whether a DROP rule matched.
+
+## Error Handling
+
+All non-2xx responses throw `APIError`:
+
+```ts
+import { APIError, MailTD } from "mailtd";
+
+const client = new MailTD(process.env.MAILTD_TOKEN!);
+
+try {
+  await client.catchall.getMessage("private", "missing-id");
+} catch (err) {
+  if (!(err instanceof APIError)) throw err;
+  console.error(err.status, err.code, err.message, err.requestId);
+}
+```
+
+## Private SSE
+
+```ts
+const controller = new AbortController();
+const stream = client.catchall.streamMessages("private", "alice", {
+  signal: controller.signal, backfill: true,
+});
+for await (const message of stream) {
+  console.log(message.id, message.subject);
+  break; // releases the reader
+}
+```
+
+Call `controller.abort()` to interrupt an active read or retry delay.
+
+SSE uses the client's Bearer header. Use a token bound to the target workspace. API tokens ignore `X-Tenant-Id`. Omit the inbox to subscribe across the domain. Summaries include the message ID, domain ID, local part, sender, subject, raw size and optional tags. Fetch details by ID when needed.
+
+The subscription uses the client's retry budget (default 3 reconnects in total) for disconnects, server drain, HTTP 429 and 503. Authentication failures and stream errors such as `quota_exceeded` or `slow_consumer` terminate the subscription. In-stream API errors retain HTTP status 200. Check the error code. Exhaustion raises or returns an error.
+
+Optional backfill opens the new stream first, then reads the newest 50 inbox rows, oldest first within that page. This consumes read quota and can include earlier mail. The last 512 message IDs are deduplicated. Larger gaps require reconciliation through the paginated inbox API. Backfill is off by default.
+
+## Scoped credentials and injection
+
+Administrators can create `catchall_scoped` tokens in personal and team workspaces. Choose `read`, `write` or `admin`. Omitting scope retains the server default of `admin`. Never send scope with `personal_full`. Keep the returned one-time token secret.
+
+```ts
+const issued = await client.tokens.create({
+  name: "CI reader", access_mode: "catchall_scoped", scope: "read",
+});
+const result = await client.catchall.injectEmail(domain, "alice", raw);
+if (!result.dropped) console.log(result.id);
+```
+
+A DROP rule returns `{ status: "dropped", dropped: true, domain, to }` without an ID. Stored responses keep their original fields.
+
+## API gateways
+
+`baseUrl` accepts an origin, a proxy prefix, or a URL ending in `/api` or `/api/v2`. For example, `https://host/proxy` becomes `https://host/proxy/api/v2`. For a gateway already routing a custom path directly to v2, pass `{ baseUrl: "https://host/custom", exactBaseUrl: true }`.
+
+## Documentation
+
+Full API reference, webhook signing, and MCP setup: <https://mail.td/api>
 
 ## License
 
