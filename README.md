@@ -5,6 +5,8 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/mailtd"><img src="https://img.shields.io/npm/v/mailtd" alt="npm Version"></a>
+  <a href="https://www.npmjs.com/package/mailtd"><img src="https://img.shields.io/npm/dm/mailtd" alt="npm Downloads"></a>
   <img src="https://img.shields.io/badge/Node.js-20%2B-43853D" alt="Node.js 20+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C9A2A" alt="MIT License"></a>
 </p>
