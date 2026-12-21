@@ -134,7 +134,7 @@ export class CatchAllNamespace {
     });
   }
 
-  /** `POST /domains` — Register a Plus custom domain. */
+  /** `POST /domains` — Register a Pro custom domain. */
   createDomain(
     domainOrBody: string | CreateDomainRequest,
     options?: RequestOptions,

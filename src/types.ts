@@ -48,8 +48,8 @@ export interface ErrorEnvelope {
 
 // ── Shared Enums ─────────────────────────────────────────────────────────────
 
-export type AccountTier = "free" | "pro" | "plus" | "suspended";
-export type PlanId = "free_trial" | "plus";
+export type AccountTier = "free" | "pro" | "suspended";
+export type PlanId = "free_trial" | "pro";
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type TokenAccessMode = "personal_full" | "catchall_scoped";
 export type TokenScope = "read" | "write" | "admin";
@@ -61,14 +61,6 @@ export type DomainStatus =
   | "read_only_suspended"
   | "deleting";
 export type TeamMemberStatus = "pending" | "active" | "frozen";
-export type PlusStatus =
-  | "active"
-  | "canceling"
-  | "completed"
-  | "past_due"
-  | "paused"
-  | "canceled"
-  | "expired";
 export type SortOrder = "ascending" | "descending";
 export type RuleMatchType = "ALL" | "ANY" | "ALWAYS_MATCH";
 export type RuleConditionField =
@@ -570,9 +562,6 @@ export interface BillingPlanResponse {
   workspace_plan: PlanId;
   workspace_role?: WorkspaceRole | null;
   catchall_provisioned: boolean;
-  plus_status?: PlusStatus | null;
-  plus_paid_until?: string | null;
-  plus_cancel_at_period_end: boolean;
   limits: BillingPlanLimitsDto;
   usage?: BillingPlanUsageDto | null;
 }

@@ -255,10 +255,10 @@ describe("MailTD Node SDK v2", () => {
     const { fetch } = createMockFetch(() =>
       jsonResponse(
         {
-          error: "plus_required",
-          message: "Catch-All Plus plan is required for this operation",
+          error: "pro_required",
+          message: "active Mail.td Pro plan is required for this operation",
           request_id: "01950100-0000-7000-8000-000000000001",
-          details: { required_plan: "plus" },
+          details: { required_plan: "pro" },
         },
         402,
         { "x-request-id": "01950100-0000-7000-8000-000000000001" },
@@ -271,13 +271,13 @@ describe("MailTD Node SDK v2", () => {
       (err: unknown) => {
         assert.ok(err instanceof APIError);
         assert.equal(err.status, 402);
-        assert.equal(err.code, "plus_required");
+        assert.equal(err.code, "pro_required");
         assert.equal(
           err.message,
-          "Catch-All Plus plan is required for this operation",
+          "active Mail.td Pro plan is required for this operation",
         );
         assert.equal(err.requestId, "01950100-0000-7000-8000-000000000001");
-        assert.deepEqual(err.details, { required_plan: "plus" });
+        assert.deepEqual(err.details, { required_plan: "pro" });
         return true;
       },
     );
@@ -1074,17 +1074,16 @@ describe("MailTD Node SDK v2", () => {
       }
       if (method === "GET" && path === "/api/v2/billing/plan") {
         return jsonResponse({
-          account_tier: "plus",
-          workspace_plan: "plus",
+          account_tier: "pro",
+          workspace_plan: "pro",
           catchall_provisioned: true,
-          plus_cancel_at_period_end: false,
           limits: {
             max_custom_domains: 100,
-            storage_limit_bytes: 104857600,
-            max_msg_size_bytes: 26214400,
-            daily_receive_limit: 10000,
-            smtp_rps_limit: 100,
-            api_rps_limit: 100,
+            storage_limit_bytes: 52428800,
+            max_msg_size_bytes: 10485760,
+            daily_receive_limit: 2000,
+            smtp_rps_limit: 20,
+            api_rps_limit: 20,
             max_seats: 10,
           },
         });
@@ -1349,7 +1348,7 @@ describe("MailTD Node SDK v2", () => {
     await client.catchall.removeMember("mem-1");
 
     const plan = await client.catchall.getBillingPlan();
-    assert.equal(plan.workspace_plan, "plus");
+    assert.equal(plan.workspace_plan, "pro");
 
     const stats = await client.catchall.getTeamStats(14);
     assert.equal(stats.days, 14);
